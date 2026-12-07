@@ -203,6 +203,36 @@ services:
       placement:
         constraints: [ node.role == manager ]
 
+  # host CPU/memory/disk/load for the admin dashboard's server panel (site reads tasks.node-exporter:9100)
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    hostname: "{{.Node.Hostname}}"
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.filesystem
+      - --collector.uname
+    volumes:
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+        bind:
+          propagation: rslave
+    networks:
+      - site
+    deploy:
+      mode: global
+      endpoint_mode: dnsrr
+      resources:
+        limits:
+          memory: 64M
+
 networks:
   site:
     driver: overlay
