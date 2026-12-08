@@ -63,7 +63,7 @@ droplet_pub_ipv4=$(doctl compute droplet get "$droplet_id" --output json | jq -r
 droplet_priv_ipv4=$(doctl compute droplet get "$droplet_id" --output json | jq -r '.[0].networks.v4[] | select(.type == "private") | .ip_address')
 
 echo "Droplet is active!, public IP: $droplet_pub_ipv4, private IP: $droplet_priv_ipv4"
-notify "> Droplet **$1** is active at __ $droplet_pub_ipv4 __"
+notify "> Droplet **$1** is active at __${droplet_pub_ipv4}__"
 # Wait for SSH to become available
 echo "Waiting for SSH to be available..."
 while ! ssh -o StrictHostKeyChecking=no -q root@"$droplet_priv_ipv4" exit; do

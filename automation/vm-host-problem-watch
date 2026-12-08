@@ -42,7 +42,8 @@ function formatted_judges() {
 
   # Remove 'judge_' prefix and replace spaces with commas
   # shellcheck disable=SC2001
-  echo "${judges//judge_/}" | sed 's/ /, /g'
+  judges="$(echo "${judges//judge_/}" | sed 's/ /, /g')"
+  echo "${judges:-none}"
 }
 
 function formatted_time() {
@@ -58,7 +59,7 @@ function format_problem() {
 problem_storage_root="$(realpath "$1")"
 recent_notifs_file=$(mktemp)
 
- problem_notify "$(formatted_time): Watching ${problem_storage_root}, notifying judges **$(formatted_judges)**"
+ problem_notify "$(formatted_time): Watching for problem updates. Judges: **$(formatted_judges)**"
 inotifywait -rm "${problem_storage_root}" -e  move,create -q | while read -r directory action file; do
   if [ "$file" != "init.yml" ]; then
     continue
@@ -71,12 +72,14 @@ inotifywait -rm "${problem_storage_root}" -e  move,create -q | while read -r dir
   # shellcheck disable=SC2012
   n_problems=$(ls -1 "$problem_storage_root" | wc -l)
 
-  #  # Check if this directory has been notified recently
-  #  if ! grep -q "^${problem}:" "$recent_notifs_file"; then
-  #    echo "${problem}:$(date +%s)" >>"$recent_notifs_file"
-  #  else
-  #    continue
-  #  fi
+  # One save can fire both CREATE and MOVED_TO. Judges still get every update below,
+  # but only post to Discord once per problem every 10 seconds.
+  should_post=true
+  if grep -q "^${problem}:" "$recent_notifs_file"; then
+    should_post=false
+  else
+    echo "${problem}:$(date +%s)" >>"$recent_notifs_file"
+  fi
 
   # If curl_container doesnt exist, create it
   if ! docker ps -a --format "{{.Names}}" | grep -q "curl_container"; then
@@ -98,21 +101,19 @@ inotifywait -rm "${problem_storage_root}" -e  move,create -q | while read -r dir
 
   for i in "${!judge_results[@]}"; do
     judge="${judges[$i]}"
-    result="${judge_results[$i]}"
-    message+="\n-# **$judge** | $result"
+    result="${judge_results[$i]:-no response}"
+    message+=$'\n'"-# **${judge#judge_}** | $result"
   done
+  if [ "$should_post" = true ]; then
   case "$action" in
-      MOVED_TO)
-       problem_notify "-# $(formatted_time): Updated $(format_problem "$problem") | __**$n_problems**__ problems in share $message"
+      MOVED_TO|CREATE)
+       problem_notify "-# $(formatted_time): Updated $(format_problem "$problem") | **$n_problems** problems total$message"
        ;;
 #     DELETE)
-#       problem_notify "-# $(formatted_time): Deleted $problem | __**$n_problems**__ problems in share $message"
+#       problem_notify "-# $(formatted_time): Deleted $problem | **$n_problems** problems total$message"
 #       ;;
-     CREATE)
-       problem_notify "-# $(formatted_time): Updated $(format_problem "$problem") | __**$n_problems**__ problems in share $message"
-       ;;
-
   esac
+  fi
   # Clean up old entries (older than 10 seconds)
   current_time=$(date +%s)
   temp_file_content=$(awk -v now="$current_time" '{split($0,a,":"); if (now - a[2] <= 10) print $0}' "$recent_notifs_file")

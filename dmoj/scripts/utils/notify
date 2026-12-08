@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Notifications are best effort: these always return 0 so a Discord hiccup
+# can't abort a `set -e` script halfway through provisioning or removing a droplet.
+
 function notify() {
   local message="$1"
   local is_urgent="$2"  # Use "true" to trigger urgent notification
@@ -9,40 +12,36 @@ function notify() {
   else
     webhook_url="$DISCORD_WEBHOOK"
   fi
-  local message_with_mention=""
-  local DISCORD_ROLE_OR_USER_ID="529735345600987136"       # todo replace with judge ID
+  local DISCORD_USER_ID="660554451802652685" # pinged on urgent alerts (user mention; a role would need <@&ID>)
 
   if [ -z "$webhook_url" ]; then
-    echo "ERROR: DISCORD_WEBHOOK environment variable not set. Set in /etc/environment or as an argument." >&2
-    return 1
+    echo "WARNING: DISCORD_WEBHOOK not set (set it in /etc/environment or pass it as an argument), skipping notification." >&2
+    return 0
   fi
 
-  # Prepend "@judge" mention only if is_urgent is true
+  # Mention the user only if is_urgent is true
   if [ "$is_urgent" = "true" ]; then
-    message_with_mention="<@$DISCORD_ROLE_OR_USER_ID>\n $message"
-  else
-    message_with_mention="$message"
+    message="<@$DISCORD_USER_ID>"$'\n'"$message"
   fi
 
-  local payload='{"content": "'"${message_with_mention}"'"}'
-
-  curl -s -o /dev/null -w "%{http_code}" -i -H "Accept: application/json" -H "Content-Type: application/json" --data "$payload" "$webhook_url" |
-    if read -r status_code; then
-      if [ "$status_code" != "204" ]; then
-        echo "Failed to send notification to Discord (status code: $status_code)" >&2
-        return 1
-      fi
-    fi
+  # jq escapes quotes, backslashes and newlines so any message is valid JSON
+  local payload status_code
+  payload=$(jq -n --arg content "$message" '{content: $content}') || { echo "jq failed, skipping notification." >&2; return 0; }
+  status_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 -H "Content-Type: application/json" --data "$payload" "$webhook_url") || true
+  if [ "$status_code" != "204" ]; then
+    echo "Failed to send notification to Discord (status code: $status_code)" >&2
+  fi
+  return 0
 }
 
 function problem_notify() {
   if [ -z "$PROBLEMS_WEBHOOK" ]; then
-    echo "ERROR: PROBLEMS_WEBHOOK environment variable not set." >&2
-    return 1
+    echo "WARNING: PROBLEMS_WEBHOOK not set, skipping notification." >&2
+    return 0
   fi
   notify "$1" "$2" "$PROBLEMS_WEBHOOK"
 }
 
 # Example usage:
 # notify "Regular notification content"         # No mention
-# notify "Urgent notification content" "true"   # @judge mention included
+# notify "Urgent notification content" "true"   # user mention included

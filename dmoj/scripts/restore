@@ -20,7 +20,7 @@ sleep 10
 
 notify "Restore Started"
 docker exec "$DB" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mariadb -uroot -e "DROP DATABASE IF EXISTS \`$MYSQL_DATABASE\`; CREATE DATABASE \`$MYSQL_DATABASE\`"' || { echo "ERROR: drop failed" >&2; exit 1; }
-notify "Dropped database, restoring from $BACKUP_FILE..." "true"
+notify "Dropped database, restoring from $BACKUP_FILE..."
 
 # dumps from ./backup include CREATE DATABASE/USE; default to MYSQL_DATABASE for ones that don't
 case "$BACKUP_FILE" in *.gz) zcat "$BACKUP_FILE" ;; *) cat "$BACKUP_FILE" ;; esac |
@@ -32,4 +32,4 @@ if [ "${PIPESTATUS[1]}" -ne 0 ] || [ "${PIPESTATUS[0]}" -ne 0 ]; then
 fi
 
 echo "Restore completed successfully."
-notify "Restore Completed" "true"
+notify "Restore Completed"
