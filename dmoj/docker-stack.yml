@@ -57,6 +57,9 @@ services:
       - /var/share/configs/wlmoj/local_settings.py:/site/dmoj/local_settings.py
     working_dir: /site/
     env_file: [ environment/mysql.env, environment/site.env ]
+    environment:
+      # stop per-thread malloc arenas eating uwsgi's limit-as (broke argon2 logins)
+      MALLOC_ARENA_MAX: "2"
     networks:
       - site
       - judge
