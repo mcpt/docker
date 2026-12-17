@@ -1,0 +1,34 @@
+#!/bin/bash
+# Rescans every judge when a submission has waited in the queue for over 90s while nothing is grading.
+# Root cron, every minute, on the swarm manager. Safety net for the LCC26 c1j stall (2026-12-16), where the
+# bridge dropped problems from its in-memory list for an unknown reason and only a rescan fixed it.
+set -u
+. /etc/environment # PROBLEMS_WEBHOOK
+cd "$(dirname "$(realpath "$0")")" || exit 1
+. ../dmoj/scripts/utils/notify
+
+stamp=/tmp/judge-queue-watchdog.last
+# Rescan at most once every 5 minutes, so a queue a rescan can't fix doesn't spam Discord.
+[ -n "$(find "$stamp" -mmin -5 2>/dev/null)" ] && exit 0
+
+db=$(docker ps -q -f name=wlmoj_db | head -1)
+[ -n "$db" ] || exit 0
+# shortcut: "nothing grading" = no P/G submission in the last day, so one stuck G disables this; fine with one judge.
+read -r stuck busy < <(docker exec "$db" sh -c 'mariadb -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -N -B -e "
+  SELECT COALESCE(SUM(status = \"QU\" AND date < utc_timestamp() - INTERVAL 90 SECOND), 0),
+         COALESCE(SUM(status IN (\"P\", \"G\")), 0)
+  FROM judge_submission WHERE date > utc_timestamp() - INTERVAL 1 DAY"')
+[ "${stuck:-0}" -gt 0 ] && [ "${busy:-1}" -eq 0 ] || exit 0
+
+touch "$stamp"
+if ! docker ps --format "{{.Names}}" | grep -q "^curl_container$"; then
+  docker rm -f curl_container >/dev/null 2>&1
+  docker run -d --rm --network wlmoj_judge --name curl_container curlimages/curl sleep infinity >/dev/null
+fi
+message="-# <t:$(date +%s)>: **$stuck** submission(s) queued >90s with no judge grading, rescanned judges:"
+for judge in $(docker service ls --filter name=judge_ --format "{{.Name}}"); do
+  result=$(docker exec curl_container curl -4 -s -m 20 -X POST "http://$judge:9995/update/problems")
+  message+="\n-# **$judge** | ${result:-no reply}"
+done
+echo "$(date -u +%FT%TZ) $message"
+problem_notify "$message" false
